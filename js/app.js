@@ -139,6 +139,14 @@ var Aplikasi = {
       '<p class="redup" style="margin:0 0 12px">Alamat server (URL Aplikasi Web Apps Script berakhiran <code>/exec</code>) belum diisi di berkas <code>js/config.js</code>.</p>' +
       '<p class="kecil" style="margin:0">Petugas: buka <code>js/config.js</code>, isi <code>GAS_API_URL</code>, simpan, lalu kirim ulang ke GitHub. Lihat <b>PANDUAN-INSTALASI.md</b> bagian B.</p></div>';
   },
+  /* data kerangka (badge, menu, pop-up) disegarkan diam-diam, menumpang panggilan halaman pada tik yang sama */
+  segarkanBoot: function () {
+    return Data._jaringan('auth.boot', {}, Data.kunci('auth.boot', {}), true).then(function (b) {
+      if (!b || !Sesi.boot) return;
+      var ubah = hashData([b.badge, b.menu]) !== hashData([Sesi.boot.badge, Sesi.boot.menu]);
+      Sesi.terapkanBoot(b); if (ubah) Shell.gambarMenu(); Pgm.popup(true);
+    }, function () { });
+  },
   tutupAwal: function () { var a = $('#awal'); if (a) { a.style.opacity = '0'; setTimeout(function () { a.remove(); }, 300); } },
   masukShell: function (dariSimpanan) {
     if (!dariSimpanan) setTimeout(Pgm.popup, 600);
@@ -173,7 +181,7 @@ var Polling = {
     var putar = function () {
       var jeda = Date.now() - self.aktifTerakhir > 120000 ? 180000 : 60000;
       self.t = setTimeout(function () {
-        if (document.visibilityState === 'visible' && Sesi.boot) API.panggil('auth.boot', {}, { diam: true }).then(function (b) { if (hashData(b.badge) !== hashData(Sesi.boot.badge) || hashData(b.menu) !== hashData(Sesi.boot.menu)) { Sesi.terapkanBoot(b); Shell.gambarMenu(); } else Sesi.terapkanBoot(b); }, function () { });
+        if (document.visibilityState === 'visible' && Sesi.boot) API.panggil('auth.boot', {}, { diam: true }).then(function (b) { if (hashData(b.badge) !== hashData(Sesi.boot.badge) || hashData(b.menu) !== hashData(Sesi.boot.menu)) { Sesi.terapkanBoot(b); Shell.gambarMenu(); } else Sesi.terapkanBoot(b); Pgm.popup(true); }, function () { });
         putar();
       }, jeda);
     };
@@ -241,7 +249,9 @@ var Prefetch = {
   var sembunyi = 0;
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { sembunyi = Date.now(); return; }
-    if (sembunyi && Date.now() - sembunyi > 60000 && Sesi.boot && Router.saatIni && !document.querySelector('.lapis')) Router.render(Router.saatIni, Router.q, { diam: true });
+    if (!sembunyi || Date.now() - sembunyi < 60000 || !Sesi.boot || !Router.saatIni || document.querySelector('.lapis')) return;
+    if (Date.now() - sembunyi > 2 * 3600e3) Pgm.lupakan();          // lama ditinggal = dianggap baru dibuka: pop-up tampil lagi
+    Router.render(Router.saatIni, Router.q, { diam: true }); Aplikasi.segarkanBoot();
   });
 })();
 

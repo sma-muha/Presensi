@@ -11,9 +11,12 @@ var Pasang = {
   data: function () { try { return JSON.parse(localStorage.getItem(this.K) || 'null') || {}; } catch (e) { return {}; } },
   catat: function (o) { try { localStorage.setItem(this.K, JSON.stringify(Object.assign(this.data(), o))); } catch (e) { } },
   terpasang: function () {                                             // sedang dibuka dari ikon di layar utama
-    var mm = window.matchMedia; if (navigator.standalone === true || /^android-app:/.test(document.referrer)) return true;
+    var mm = window.matchMedia; if (navigator.standalone === true) return true;
     return !!mm && ['standalone', 'fullscreen', 'minimal-ui'].some(function (m) { return mm('(display-mode: ' + m + ')').matches; });
   },
+  /* Dibuka dari tautan di aplikasi lain (WhatsApp, dll.): Chrome menandainya "android-app://…". BUKAN tanda sudah terpasang.
+     Biasanya tampil di jendela kecil Chrome yang menunya tidak punya "Tambahkan ke layar utama". */
+  dariTautan: function () { return /^android-app:/.test(document.referrer || ''); },
   ios: function () { return /iPhone|iPad|iPod/i.test(this.ua()) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); },
   hp: function () { return this.ios() || /Android/i.test(this.ua()); },
   bisa: function () { return !this.terpasang() && (this.hp() || !!this.tawaran()); },
@@ -24,7 +27,8 @@ var Pasang = {
     if (dalam) return 'dalam';
     if (/SamsungBrowser/.test(u)) return 'samsung';
     if (/Firefox/.test(u)) return 'firefox';
-    return /Chrome\/\d/.test(u) && !/EdgA|OPR|Opera|MiuiBrowser|UCBrowser|UBrowser|HeyTap|VivoBrowser|HuaweiBrowser|YaBrowser|DuckDuckGo|Vivaldi|QQBrowser|PhoenixBrowser|Version\/\d/.test(u) ? 'chrome' : 'lain';
+    var chrome = /Chrome\/\d/.test(u) && !/EdgA|OPR|Opera|MiuiBrowser|UCBrowser|UBrowser|HeyTap|VivoBrowser|HuaweiBrowser|YaBrowser|DuckDuckGo|Vivaldi|QQBrowser|PhoenixBrowser|Version\/\d/.test(u);
+    return !chrome ? 'lain' : this.dariTautan() ? 'tautan' : 'chrome';
   },
   alamat: function () { return location.origin + location.pathname; },
   tautanChrome: function () {
@@ -33,9 +37,9 @@ var Pasang = {
   },
 
   /* tombol "Pasang" ditekan */
-  mulai: function () {
+  mulai: function (langsung) {
     var self = this, e = this.tawaran(), d = this.data();
-    if (!e) return this.panduan();
+    if (!e || (this.jenis() === 'samsung' && !langsung)) return this.panduan();      // Samsung Internet sering gagal diam-diam: arahkan ke Chrome dulu
     window.PASANG_E = null;                                            // tawaran Chrome hanya bisa dipakai sekali
     var hasil; try { hasil = Promise.resolve(e.prompt()).then(function () { return e.userChoice; }); } catch (x) { return this.panduan(); }
     return hasil.then(function (r) {
@@ -51,6 +55,7 @@ var Pasang = {
     return {
       chrome: ['Ketuk titik tiga ' + titik + ' di kanan atas Chrome.', 'Pilih <b>Tambahkan ke layar utama</b> atau <b>Instal aplikasi</b>.', 'Ketuk <b>Instal</b>, lalu tunggu sekitar 1 menit sampai ikonnya muncul.'],
       samsung: ['Ketuk tombol di bawah untuk membuka aplikasi ini di <b>Google Chrome</b>.', 'Di Chrome, ketuk titik tiga ' + titik + ' lalu <b>Tambahkan ke layar utama</b> atau <b>Instal aplikasi</b>.', 'Tidak ada Chrome? Di Samsung Internet ketuk <b>☰</b> → <b>Tambahkan ke</b> → <b>Layar depan</b>.'],
+      tautan: ['Halaman ini dibuka dari <b>tautan WhatsApp</b> atau aplikasi lain. Ketuk titik tiga ' + titik + ' di kanan atas, lalu pilih <b>Buka di Chrome</b>.', 'Di Chrome, ketuk titik tiga ' + titik + ' lagi, pilih <b>Tambahkan ke layar utama</b> atau <b>Instal aplikasi</b>.', 'Tidak ada pilihan itu? Ketuk <b>Salin alamat</b> di bawah, buka aplikasi <b>Chrome</b>, lalu tempel di kolom alamat.'],
       firefox: ['Ketuk titik tiga ' + titik + ' di Firefox.', 'Pilih <b>Instal</b> atau <b>Tambahkan ke Layar utama</b>.', 'Tidak ada pilihannya? Buka lewat Google Chrome dengan tombol di bawah.'],
       lain: ['Peramban ini sering tidak bisa memasang aplikasi. Ketuk tombol di bawah untuk membukanya di <b>Google Chrome</b>.', 'Di Chrome, ketuk titik tiga ' + titik + ' di kanan atas.', 'Pilih <b>Tambahkan ke layar utama</b> atau <b>Instal aplikasi</b>, lalu <b>Instal</b>.'],
       dalam: ['Halaman ini sedang dibuka <b>di dalam aplikasi lain</b> (WhatsApp, Facebook, Instagram, dll.), jadi belum bisa dipasang.', 'Ketuk <b>Buka di Google Chrome</b> di bawah. Bila tidak pindah: ketuk titik tiga ' + titik + ' → <b>Buka di Chrome</b>, atau salin alamatnya lalu tempel di Chrome.', 'Di Chrome, ketuk <b>Pasang aplikasi di HP</b>.'],
@@ -61,13 +66,15 @@ var Pasang = {
     }[j];
   },
   panduan: function () {
-    var self = this, j = this.jenis(), d = this.data(), android = /Android/i.test(this.ua()), keChrome = android && j !== 'chrome';
+    var self = this, j = this.jenis(), d = this.data(), android = /Android/i.test(this.ua()), keChrome = android && j !== 'chrome' && j !== 'tautan';
     var pernah = d.coba && !d.ok && Date.now() - d.coba < 7 * 864e5, ikonSekolah = !!(window.Logo && Logo.ada()) && !this.aman();
     var isi = '<ol class="psg-langkah">' + this.langkah(j).map(function (x) { return '<li><span>' + x + '</span></li>'; }).join('') + '</ol>' +
       '<div class="baris psg-tombol">' + (keChrome ? '<a class="btn emas" href="' + esc(this.tautanChrome()) + '">' + ik('link', 'k') + ' Buka di Google Chrome</a>' : '') +
-      '<button type="button" class="btn" data-psg="salin">' + ik('link', 'k') + ' Salin alamat</button></div>' +
+      '<button type="button" class="btn" data-psg="salin">' + ik('link', 'k') + ' Salin alamat</button>' +
+      (j === 'samsung' && this.tawaran() ? '<button type="button" class="btn" data-psg="sini">' + ik('download', 'k') + ' Pasang lewat Samsung Internet</button>' : '') + '</div>' +
       (android ? '<details class="psg-gagal"' + (pernah ? ' open' : '') + '><summary>Sudah dicoba, tetapi ikonnya tidak muncul?</summary><ol>' +
-        '<li>Hapus dulu ikon aplikasi yang lama dari layar utama, kalau ada.</li>' +
+        '<li>Lihat dulu di <b>daftar semua aplikasi</b> (geser layar utama ke atas), cari <b>SIMONIKA</b>. Kalau ada, tekan lama lalu tambahkan ke layar utama.</li>' +
+        '<li>Tidak ada? Hapus ikon yang lama dari layar utama, kalau ada, lalu pasang lagi.</li>' +
         '<li>Perbarui <b>Google Chrome</b> dan <b>Layanan Google Play</b> lewat Play Store. Sisakan ruang kosong minimal 300 MB.</li>' +
         (ikonSekolah ? '<li>Masih gagal juga? Pasang memakai ikon bawaan aplikasi. Isi aplikasinya sama, hanya gambar ikon di HP ini yang bukan logo sekolah.<br><button type="button" class="btn kecil" data-psg="aman">' + ik('download', 'k') + ' Pakai ikon bawaan, lalu pasang</button></li>' : '') +
         (this.aman() ? '<li>HP ini memakai ikon bawaan.<br><button type="button" class="btn kecil" data-psg="logo">Kembali ke logo sekolah</button></li>' : '') + '</ol></details>' : '');
@@ -75,6 +82,7 @@ var Pasang = {
     m.el.addEventListener('click', function (ev) {
       var t = ev.target.closest('[data-psg]'); if (!t) return; var a = t.getAttribute('data-psg');
       if (a === 'salin') return salinTeks(self.alamat());
+      if (a === 'sini') { m.tutup(); return self.mulai(true); }
       t.disabled = true; t.textContent = 'Menyiapkan…';
       self.aturAman(a === 'aman').then(function () { return jeda(3500); }).then(function () {      // beri waktu Chrome membaca ulang identitas aplikasi
         m.tutup(); if (a === 'logo') return UI.toast('Logo sekolah dipakai lagi untuk pemasangan berikutnya.', 'sukses');

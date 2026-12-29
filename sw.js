@@ -1,7 +1,7 @@
 /* Service worker SIMONIKA — aset statis saja. Panggilan API Apps Script TIDAK PERNAH di-cache.
  * Aplikasi dibuka LANGSUNG dari HP (0 berkas ditunggu dari internet). Versi baru dipasang di latar,
  * lalu halaman diberi tahu. VERSI diganti otomatis oleh tools/build.js. */
-var VERSI = 'ae2b20bd05';
+var VERSI = 'ab79194276';
 var CACHE = 'simonika-' + VERSI, INDEKS = './index.html', CEK = './__cek';
 function alamat(b) { return new URL(b, self.registration.scope).href; }
 function diam() { }

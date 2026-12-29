@@ -285,8 +285,11 @@ var Pgm = {
   },
   /* v1.10 pop-up saat aplikasi dibuka: satu per satu, sekali per pembukaan aplikasi */
   _dilihat: null,
-  popup: function () {
-    var b = Sesi.boot, me = Sesi.me;
+  lupakan: function () { Pgm._dilihat = {}; try { sessionStorage.removeItem('simonika_popup'); } catch (e) { } },
+  /* latar = pemeriksaan saat aplikasi sedang dipakai: jangan menutupi kamera/pemindai QR atau orang yang sedang mengetik (dicoba lagi ±1 menit kemudian) */
+  popup: function (latar) {
+    var b = Sesi.boot, me = Sesi.me, f = document.activeElement;
+    if (latar === true && (Router.saatIni === 'scan' || document.querySelector('#konten video') || (f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)))) return;
     if (!b || !me || me.imp || b.wajibGanti || (window.CBT && CBT.s) || Router.urai().q.ujian || $('.lapis')) return;
     if (!Pgm._dilihat) { try { Pgm._dilihat = JSON.parse(sessionStorage.getItem('simonika_popup') || '{}'); } catch (e) { Pgm._dilihat = {}; } }
     var kunci = function (p) { return [me.id, p.id, p.popup, hashData([p.judul, p.isi])].join('|'); };
@@ -308,7 +311,7 @@ var Pgm = {
       '<div class="kecil redup potong2">' + esc(x.isi) + '</div><div class="mini redup">' + esc(Pgm.jenis(x)) + ' · ' + esc(Pgm.SASARAN[Pgm.sasaran(x)][0]) + ' · ' + F.tgl(x.tanggal) + (x.oleh ? ' · ' + esc(x.oleh) : '') + '</div></div></div>';
   },
   form: function (ctx, row) {
-    var baru = !row, bisaWA = baru || row.status === 'Draf';
+    var baru = !row, bisaWA = baru || row.status === 'Draf', pop = null;
     var opsiSasaran = [['SEMUA', 'Untuk Semua — guru, siswa & orang tua'], ['GURU', 'Untuk Guru — guru & tenaga kependidikan'], ['SISWA', 'Untuk Siswa — siswa & orang tua/wali']].concat(row && Pgm.sasaran(row) === 'ORTU' ? [['ORTU', 'Orang tua saja (data lama)']] : []);
     UI.formModal({ judul: baru ? 'Buat Pengumuman' : 'Ubah Pengumuman', lebar: 'lebar', tombol: baru ? 'Terbitkan' : 'Simpan', sukses: baru ? 'Pengumuman tersimpan.' : 'Perubahan tersimpan.',
       nilai: row ? Object.assign({}, row, { sasaran: Pgm.sasaran(row), jenis: Pgm.jenis(row), sifat: Pgm.sifat(row), popup: row.popup || '' }) : { sasaran: ctx.q.untuk && Pgm.SASARAN[ctx.q.untuk] ? ctx.q.untuk : 'SEMUA', jenis: 'Akademik', sifat: 'Biasa', status: 'Terbit', tanggal: F.hariIni() },
@@ -318,7 +321,7 @@ var Pgm = {
         { k: 'sifat', label: 'Sifat', tipe: 'pilih', kosong: false, opsi: [['Biasa', 'Biasa — hijau'], ['Penting', 'Penting — emas'], ['Sangat Penting', 'Sangat Penting — merah, tampil paling atas']] },
         { k: 'status', label: 'Status', tipe: 'pilih', kosong: false, opsi: [['Terbit', 'Terbit'], ['Draf', 'Draf (belum tampil)']] },
         { k: 'tanggal', label: 'Tanggal terbit', tipe: 'tanggal', bantu: 'Tanggal di masa depan = terjadwal.' }, { k: 'sampai', label: 'Tampil sampai (opsional)', tipe: 'tanggal' },
-        { k: 'popup', label: 'Pop-up saat aplikasi dibuka', tipe: 'pilih', kosong: false, penuh: true, opsi: [['', 'Tidak — tampil seperti biasa'], ['Pengumuman', 'Ya, sebagai Pengumuman'], ['Perintah', 'Ya, sebagai Perintah — harus dijawab "Siap"']] }]
+        { k: 'popup', label: 'Pop-up saat aplikasi dibuka', tipe: 'pilih', kosong: false, penuh: true, opsi: [['', 'Tidak — tampil seperti biasa'], ['Pengumuman', 'Ya, sebagai Pengumuman'], ['Perintah', 'Ya, sebagai Perintah — harus dijawab "Siap"']], bantu: 'Pilih "Ya" supaya muncul sendiri di layar guru/siswa saat mereka membuka aplikasi.' }]
         .concat(row && row.gambar_id ? [{ k: 'hapusPamflet', label: 'Pamflet terpasang', tipe: 'centang', penuh: true, teks: 'Hapus pamflet dari pengumuman ini' }] : [])
         .concat(bisaWA ? [{ k: 'kirimWA', label: 'WhatsApp', tipe: 'centang', penuh: true, teks: 'Kirim juga lewat WhatsApp (hanya untuk sifat Penting & Sangat Penting)', bantu: 'Perlu saklar WA aktif di Konfigurasi Sistem. Untuk Guru → nomor pegawai · Untuk Siswa → nomor orang tua/wali · Untuk Semua → semua kontak.' }] : []),
       berkas: { maksPx: 1600 },
@@ -330,8 +333,13 @@ var Pgm = {
       simpan: function (d) {
         var kirimWA = d.kirimWA === 'Y'; delete d.kirimWA; if (row) d.id = row.id;
         if (d.hapusPamflet === 'Y') d.gambar_id = ''; delete d.hapusPamflet;
+        pop = d.popup && d.status === 'Terbit' && d.tanggal <= F.hariIni() ? d.sasaran : null;
         if (d._pamflet) { d._berkas = { kolom: 'gambar_id', nama: d._pamflet.nama, mime: d._pamflet.mime, data: d._pamflet.data }; delete d._pamflet; }
         return TS('res.save', { r: 'pengumuman', row: d, kirimWA: kirimWA && d.sifat !== 'Biasa' }, ctx);
+      },
+      setelah: function () {                                             // pop-up langsung tampil juga di layar pembuatnya, sebagai bukti sudah aktif
+        Router.muatUlang(); if (!pop) return;
+        if (pop === 'SISWA' || pop === 'ORTU') UI.toast('Pop-up aktif: muncul saat siswa & orang tua membuka aplikasi.', 'info'); else setTimeout(Aplikasi.segarkanBoot, 600);
       } });
   }
 };
