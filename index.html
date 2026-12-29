@@ -10,12 +10,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="SIMONIKA">
-  <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="./img/ikon-192.png">
   <link rel="apple-touch-icon" href="./img/ikon-192.png">
   <link rel="preload" href="./fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./fonts/merriweather-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="./css/style.css?v=ab79194276">
+  <link rel="stylesheet" href="./css/style.css?v=fe6470bf7d">
 </head>
 <body>
   <div id="bilah" aria-hidden="true"></div>
@@ -36,7 +35,19 @@
   <script>
   /* tawaran pasang dari Chrome & pembaruan aplikasi: ditangkap sedini mungkin (tombolnya di js/pasang.js) */
   (function () {
-    addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.PASANG_E = e; dispatchEvent(new Event('pasang-siap')); });
+    addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.PASANG_E = e; window.PASANG_USANG = false; dispatchEvent(new Event('pasang-siap')); });
+    /* Manifest (nama & ikon di HP) baru dipasang ke halaman SETELAH logo sekolah siap. Kalau dipasang sejak awal, Chrome menawarkan
+       pemasangan dalam ±0,4 detik memakai ikon bawaan. Dipanggil dari js/logo.js; paling lambat 45 detik bila server tidak menjawab. */
+    window.MANIFES = function () {
+      if (document.querySelector('link[rel=manifest]')) return;
+      var l = document.createElement('link'); l.rel = 'manifest'; l.href = './manifest.json'; document.head.appendChild(l); dispatchEvent(new Event('manifes-siap'));
+    };
+    (function () {
+      var L = null, bawaan = false; try { L = JSON.parse(localStorage.getItem('simonika_logo') || 'null'); bawaan = localStorage.getItem('simonika_ikon_bawaan') === '1'; } catch (e) { }
+      var w = navigator.serviceWorker; setTimeout(MANIFES, 45000);
+      if (!window.caches || !w || bawaan || (L && !L.i192)) return MANIFES();
+      if (L && L.gm === 3 && w.controller) caches.open('ikon-kustom').then(function (c) { return c.match(new URL('./manifest.json', location.href).href); }).then(function (r) { if (r) MANIFES(); }).catch(function () { });
+    })();
     /* index baru, tetapi skrip inti masih versi lama dari cache HP (sekali saat pembaruan): muat modul dengan cara lama */
     document.addEventListener('DOMContentLoaded', function () { if (!window.Modul) document.querySelectorAll('script[type="text/nanti"]').forEach(function (t) { var s = document.createElement('script'); s.src = t.src; s.async = false; document.head.appendChild(s); }); });
     var sw = navigator.serviceWorker; if (!sw) return;
@@ -56,34 +67,34 @@
   <script src="./js/config.js"></script>
   <script src="./js/merek.js"></script>
   <script>window.MEREK = window.MEREK || { aplikasi: 'SIMONIKA Terpadu', sekolah: 'Nama Sekolah Anda', induk: 'Sekolah Digital' };</script>
-  <script defer src="./vendor/qrcode.js?v=ab79194276"></script>
-  <script defer src="./js/ikon.js?v=ab79194276"></script>
-  <script defer src="./js/kripto.js?v=ab79194276"></script>
-  <script defer src="./js/inti.js?v=ab79194276"></script>
-  <script defer src="./js/komponen.js?v=ab79194276"></script>
-  <script defer src="./js/logo.js?v=ab79194276"></script>
-  <script defer src="./js/suara.js?v=ab79194276"></script>
-  <script defer src="./js/halaman/dasar.js?v=ab79194276"></script>
-  <script defer src="./js/halaman/google.js?v=ab79194276"></script>
-  <script defer src="./js/halaman/presensi.js?v=ab79194276"></script>
-  <script defer src="./js/pasang.js?v=ab79194276"></script>
-  <script defer src="./js/masuk.js?v=ab79194276"></script>
-  <script defer src="./js/halaman/hp.js?v=ab79194276"></script>
-  <script defer src="./js/app.js?v=ab79194276"></script>
+  <script defer src="./vendor/qrcode.js?v=fe6470bf7d"></script>
+  <script defer src="./js/ikon.js?v=fe6470bf7d"></script>
+  <script defer src="./js/kripto.js?v=fe6470bf7d"></script>
+  <script defer src="./js/inti.js?v=fe6470bf7d"></script>
+  <script defer src="./js/komponen.js?v=fe6470bf7d"></script>
+  <script defer src="./js/logo.js?v=fe6470bf7d"></script>
+  <script defer src="./js/suara.js?v=fe6470bf7d"></script>
+  <script defer src="./js/halaman/dasar.js?v=fe6470bf7d"></script>
+  <script defer src="./js/halaman/google.js?v=fe6470bf7d"></script>
+  <script defer src="./js/halaman/presensi.js?v=fe6470bf7d"></script>
+  <script defer src="./js/pasang.js?v=fe6470bf7d"></script>
+  <script defer src="./js/masuk.js?v=fe6470bf7d"></script>
+  <script defer src="./js/halaman/hp.js?v=fe6470bf7d"></script>
+  <script defer src="./js/app.js?v=fe6470bf7d"></script>
   <!-- modul halaman: dimuat setelah layar pertama tampil (Modul di js/inti.js) -->
-  <script type="text/nanti" src="./js/halaman/dispensasi.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/halaman/kbm.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/halaman/asesmen.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/halaman/kinerja.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/halaman/kesiswaan.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/halaman/anakhebat.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/halaman/piagam.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/halaman/cs.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/halaman/surat.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/halaman/supervisi.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/halaman/quran.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/halaman/infak.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/halaman/admin.js?v=ab79194276"></script>
-  <script type="text/nanti" src="./js/ai-setup.js?v=ab79194276"></script>
+  <script type="text/nanti" src="./js/halaman/dispensasi.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/halaman/kbm.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/halaman/asesmen.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/halaman/kinerja.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/halaman/kesiswaan.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/halaman/anakhebat.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/halaman/piagam.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/halaman/cs.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/halaman/surat.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/halaman/supervisi.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/halaman/quran.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/halaman/infak.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/halaman/admin.js?v=fe6470bf7d"></script>
+  <script type="text/nanti" src="./js/ai-setup.js?v=fe6470bf7d"></script>
 </body>
 </html>

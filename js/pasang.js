@@ -39,6 +39,8 @@ var Pasang = {
   /* tombol "Pasang" ditekan */
   mulai: function (langsung) {
     var self = this, e = this.tawaran(), d = this.data();
+    if (!document.querySelector('link[rel=manifest]') && (langsung || !/^(dalam|samsung|firefox|lain|ios-dalam)$/.test(this.jenis()))) return this.siapkan(langsung);   // logo sekolah belum siap (peramban lain toh diarahkan ke Chrome)
+    if (window.PASANG_USANG) { UI.toast('Memakai logo terbaru. Ketuk Pasang sekali lagi.', 'info'); setTimeout(function () { location.reload(); }, 1300); return; }
     if (!e || (this.jenis() === 'samsung' && !langsung)) return this.panduan();      // Samsung Internet sering gagal diam-diam: arahkan ke Chrome dulu
     window.PASANG_E = null;                                            // tawaran Chrome hanya bisa dipakai sekali
     var hasil; try { hasil = Promise.resolve(e.prompt()).then(function () { return e.userChoice; }); } catch (x) { return this.panduan(); }
@@ -48,6 +50,20 @@ var Pasang = {
       UI.toast('Sedang dipasang. Tunggu sekitar 1 menit, ikon muncul di layar utama HP.', 'sukses');
       if (self.hp()) setTimeout(function () { if (!self.data().ok && !self.terpasang() && !document.hidden && !$('.lapis') && !(window.CBT && CBT.s)) UI.toast('Ikon belum muncul? Ketuk Pasang lagi untuk melihat cara lain.', 'info'); }, 90000);
     }, function () { self.panduan(); });
+  },
+
+  /* Ditekan sebelum logo sekolah selesai diunduh: tunggu dulu, supaya ikon di HP bukan ikon bawaan */
+  siapkan: function (langsung) {
+    var self = this, m = UI.modal({ judul: 'Menyiapkan ikon', lebar: 'sempit', isi: '<div class="psg-siap" role="status"><span class="putar"></span><span>Logo sekolah sedang disiapkan untuk ikon di HP ini. Biasanya kurang dari 15 detik.</span></div>',
+      kaki: '<button type="button" class="btn emas blok" data-psg-lanjut disabled>Tunggu sebentar…</button>' });
+    var t = $('[data-psg-lanjut]', m.el), selesai = false, siap = function () {
+      if (selesai || !m.el.parentNode) return; selesai = true;
+      $('.psg-siap', m.el).innerHTML = ik('check') + '<span>Ikon sudah siap.</span>'; t.disabled = false; t.innerHTML = ik('download', 'k') + ' Pasang sekarang';
+    };
+    t.onclick = function () { m.tutup(); self.mulai(langsung); };
+    var tunggu = function () { if (self.tawaran()) return siap(); window.addEventListener('pasang-siap', siap, { once: true }); setTimeout(siap, 3500); };   // sebagian HP tidak pernah menawarkan: lanjut ke panduan
+    if (document.querySelector('link[rel=manifest]')) tunggu(); else window.addEventListener('manifes-siap', tunggu, { once: true });
+    return m;
   },
 
   langkah: function (j) {

@@ -12,7 +12,7 @@ var Logo = {
   BERKAS: { i192: './img/ikon-192.png', i512: './img/ikon-512.png', m512: './img/ikon-maskable-512.png' },
   data: null, _jalan: null,
   GEN: 2,   // versi cara membuat ikon; naik = perangkat membuat ulang ikonnya sekali
-  GEN_M: 2, MAKS_IKON: 24000,   // versi cara menulis manifest; batas panjang ikon yang ditanam (huruf)
+  GEN_M: 3, MAKS_IKON: 24000,   // versi cara menulis manifest (samakan dengan index.html); batas panjang ikon yang ditanam (huruf)
   basi: function () { return this.ada() && this.data.g !== this.GEN; },
   muat: function () { try { this.data = JSON.parse(localStorage.getItem(this.K) || 'null'); } catch (e) { this.data = null; } return this.data; },
   ada: function () { return !!(this.data && this.data.i192); },
@@ -38,14 +38,16 @@ var Logo = {
     if (sk.identitas) Identitas.terima(sk.identitas);
     var vServer = sk.logo_v || '', vLokal = (this.data || {}).v || '', fotoSama = (sk.foto_v || '') === FotoMasuk.v();
     var basi = !!sk.logo && this.basi();
-    if (vServer === vLokal && fotoSama && !basi) return Promise.resolve(false);
+    if (vServer === vLokal && fotoSama && !basi) { this.tautkan(); return Promise.resolve(false); }
     if (!sk.logo && fotoSama) return this.reset(vServer).then(function () { return true; });
     return this.ambil(basi ? '' : vLokal);
   },
   /* Perangkat baru (belum login): cek sekali per sesi tab agar layar masuk ikut memakai logo */
   cekAwal: function () {
-    try { if (sessionStorage.getItem('logo_cek')) return; sessionStorage.setItem('logo_cek', '1'); } catch (e) { }
-    this.ambil(this.basi() ? '' : (this.data || {}).v || '').catch(function () { });
+    var self = this, kali = 0;
+    try { if (this.data && sessionStorage.getItem('logo_cek')) return this.ada() ? undefined : this.tautkan(); sessionStorage.setItem('logo_cek', '1'); } catch (e) { }   // belum pernah berhasil = selalu dicoba lagi
+    var coba = function () { self.ambil(self.basi() ? '' : (self.data || {}).v || '').catch(function () { if (++kali < 4) setTimeout(coba, 4000 * kali); }); };
+    coba();
   },
   ambil: function (vLokal) {
     if (this._jalan) return this._jalan;
@@ -54,7 +56,7 @@ var Logo = {
       self._jalan = null;
       if (r && r.foto) FotoMasuk.terima(r.foto);
       if (r && r.identitas) Identitas.terima(r.identitas);
-      if (!r || r.sama) return false;
+      if (!r || r.sama) { self.tautkan(); return false; }
       if (!r.ada || !r.data) return self.reset(r.v).then(function () { return true; });
       return self.pasang({ v: r.v, latar: r.latar, penuh: r.penuh, data: r.data }).then(function () { return true; });
     }, function (er) { self._jalan = null; throw er; });
@@ -116,23 +118,55 @@ var Logo = {
   },
   /* Manifest mengikuti logo sekolah. Chrome Android mengunduh ikon layar utama langsung dari jaringan (melewati service
      worker), jadi gambarnya ditanam di dalam manifest sebagai data URL. Alamat ikon ikut ditulis ke dalam aplikasi yang dibuat
-     Android, sehingga HARUS pendek: satu gambar JPEG < 24 ribu huruf (dulu ±200 ribu, sebagian HP gagal memasang). */
+     Android, sehingga HARUS pendek (< 24 ribu huruf). Formatnya HARUS PNG/WebP/SVG: Chrome menolak JPEG, aplikasi jadi tidak
+     bisa dipasang. PNG biasa dari kanvas terlalu besar, jadi ditulis sendiri sebagai PNG berpalet. */
   kecilkan: function (src) {
-    var self = this;
+    var self = this, pilihan = [[256, 128], [256, 64], [192, 128], [192, 64], [192, 32], [144, 64], [144, 24]];
     return this.gambar(src).then(function (im) {
-      var hasil = null;
-      [[256, 0.9], [256, 0.82], [256, 0.74], [224, 0.78], [192, 0.8], [192, 0.7], [192, 0.58], [160, 0.6], [144, 0.5]].some(function (x) {
-        var c = document.createElement('canvas'); c.width = c.height = x[0]; var g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, x[0], x[0]);
-        hasil = { u: c.toDataURL('image/jpeg', x[1]), uk: x[0] }; return hasil.u.length <= self.MAKS_IKON;
-      });
-      return hasil;
+      var coba = function (i) {
+        var x = pilihan[i], c = document.createElement('canvas'); c.width = c.height = x[0]; var g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, x[0], x[0]);
+        if (!window.CompressionStream) { var w = c.toDataURL('image/webp', 0.8); return { u: w, uk: x[0] }; }      // HP sangat lama
+        return self.pngPalet(g.getImageData(0, 0, x[0], x[0]).data, x[0], x[1]).then(function (u) { return u.length <= self.MAKS_IKON || i === pilihan.length - 1 ? { u: u, uk: x[0] } : coba(i + 1); });
+      };
+      return coba(0);
+    });
+  },
+  /* piksel RGBA (pekat) → PNG 8-bit berpalet, sebagai data URL */
+  pngPalet: function (d, uk, maks) {
+    var n = uk * uk, jml = new Uint32Array(32768), sr = new Float64Array(32768), sg = new Float64Array(32768), sb = new Float64Array(32768), i, k, kode = new Uint16Array(n);
+    for (i = 0; i < n; i++) { k = (d[i * 4] >> 3) << 10 | (d[i * 4 + 1] >> 3) << 5 | d[i * 4 + 2] >> 3; kode[i] = k; jml[k]++; sr[k] += d[i * 4]; sg[k] += d[i * 4 + 1]; sb[k] += d[i * 4 + 2]; }
+    var warna = []; for (k = 0; k < 32768; k++) if (jml[k]) warna.push({ k: k, n: jml[k], c: [sr[k] / jml[k], sg[k] / jml[k], sb[k] / jml[k]] });
+    var ukur = function (w) {                                          // kotak warna: sumbu terlebar & bobotnya
+      var lo = [255, 255, 255], hi = [0, 0, 0], jm = 0; w.forEach(function (x) { jm += x.n; for (var j = 0; j < 3; j++) { lo[j] = Math.min(lo[j], x.c[j]); hi[j] = Math.max(hi[j], x.c[j]); } });
+      var r = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], s = r.indexOf(Math.max(r[0], r[1], r[2])); return { w: w, s: s, n: jm, skor: w.length < 2 ? 0 : r[s] * Math.sqrt(jm) };
+    };
+    var kotak = [ukur(warna)];
+    while (kotak.length < maks) {
+      var b = 0; for (i = 1; i < kotak.length; i++) if (kotak[i].skor > kotak[b].skor) b = i;
+      var q = kotak[b]; if (!q.skor) break;
+      q.w.sort(function (x, y) { return x.c[q.s] - y.c[q.s]; });
+      var t = 0, p = 0; while (p < q.w.length - 1 && t + q.w[p].n <= q.n / 2) t += q.w[p++].n;
+      p = Math.max(1, p); kotak.splice(b, 1, ukur(q.w.slice(0, p)), ukur(q.w.slice(p)));
+    }
+    var pal = new Uint8Array(kotak.length * 3), peta = new Uint8Array(32768);
+    kotak.forEach(function (q, z) { var s = [0, 0, 0]; q.w.forEach(function (x) { peta[x.k] = z; for (var j = 0; j < 3; j++) s[j] += x.c[j] * x.n; }); for (var j = 0; j < 3; j++) pal[z * 3 + j] = Math.round(s[j] / q.n); });
+    var mentah = new Uint8Array((uk + 1) * uk); for (var y = 0; y < uk; y++) for (var x = 0; x < uk; x++) mentah[y * (uk + 1) + 1 + x] = peta[kode[y * uk + x]];
+    return new Response(new Blob([mentah]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer().then(function (z) {
+      var tabel = []; for (var a = 0; a < 256; a++) { var c = a; for (var e = 0; e < 8; e++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; tabel[a] = c >>> 0; }
+      var keluar = [137, 80, 78, 71, 13, 10, 26, 10], u32 = function (v) { return [v >>> 24 & 255, v >>> 16 & 255, v >>> 8 & 255, v & 255]; };
+      var potong = function (nama, isi) {
+        var s = [nama.charCodeAt(0), nama.charCodeAt(1), nama.charCodeAt(2), nama.charCodeAt(3)].concat(Array.prototype.slice.call(isi)), c = 0xFFFFFFFF;
+        s.forEach(function (v) { c = tabel[(c ^ v) & 255] ^ (c >>> 8); }); keluar = keluar.concat(u32(isi.length), s, u32((c ^ 0xFFFFFFFF) >>> 0));
+      };
+      potong('IHDR', u32(uk).concat(u32(uk), [8, 3, 0, 0, 0])); potong('PLTE', pal); potong('IDAT', new Uint8Array(z)); potong('IEND', []);
+      var teks = ''; keluar.forEach(function (v) { teks += String.fromCharCode(v); }); return 'data:image/png;base64,' + btoa(teks);
     });
   },
   manifes: function (m512) {
     var self = this;
     return Promise.all([this.kecilkan(m512), fetch('./manifest.json?asli=1', { cache: 'no-cache' }).then(function (r) { return r.json(); })]).then(function (h) {
       var a = h[1];
-      a.icons = [{ src: h[0].u, sizes: h[0].uk + 'x' + h[0].uk, type: 'image/jpeg', purpose: 'any maskable' }];
+      a.icons = [{ src: h[0].u, sizes: h[0].uk + 'x' + h[0].uk, type: h[0].u.slice(5, h[0].u.indexOf(';')), purpose: 'any maskable' }];
       (a.shortcuts || []).forEach(function (s) { delete s.icons; });
       return caches.open(self.CACHE).then(function (c) {
         return c.put(self.url('./manifest.json'), new Response(JSON.stringify(a), { headers: { 'Content-Type': 'application/manifest+json' } }));
@@ -145,17 +179,25 @@ var Logo = {
     return caches.open(this.CACHE).then(function (c) {
       if (Pasang.aman() || !self.ada()) return c.delete(self.url('./manifest.json')).then(self.pancing);
       return c.match(self.url(self.BERKAS.m512)).then(function (r) { return r ? r.blob() : null; }).then(function (b) {
-        if (!b) return; var u = URL.createObjectURL(b);
+        if (!b) return self.ambil('');                                 // ikonnya terhapus oleh HP: ambil lagi dari server
+        var u = URL.createObjectURL(b);
         return self.manifes(u).then(function () { URL.revokeObjectURL(u); });
       });
     });
   },
-  /* HP yang sudah menyimpan manifest cara lama (terlalu besar) → diperkecil sekali */
-  perbaiki: function () { if (this.ada() && !this.basi() && this.data.gm !== this.GEN_M && !Pasang.aman()) this.pasangManifes().catch(function () { }); },
+  /* HP yang menyimpan manifest cara lama, atau manifestnya terhapus → ditulis ulang sekali */
+  perbaiki: function () { if (this.ada() && !this.basi() && !Pasang.aman() && (this.data.gm !== this.GEN_M || !this.tertaut())) this.pasangManifes().catch(function () { }); },
+  tertaut: function () { return !!document.querySelector('link[rel=manifest]'); },
+  /* server sudah menjawab & tidak ada yang berubah: pastikan manifest terpasang di halaman (lihat MANIFES di index.html) */
+  tautkan: function () { if (this.tertaut()) return; if (!this.ada() || Pasang.aman()) { if (window.MANIFES) MANIFES(); } else this.pasangManifes().catch(function () { }); },
   /* Chrome menyimpan manifest yang sudah dibacanya; pasang ulang tautannya agar dibaca lagi */
   pancing: function () {
-    var pasang = function () { var l = document.querySelector('link[rel=manifest]'); if (!l) return; var b = l.cloneNode(); l.parentNode.removeChild(l); document.head.appendChild(b); };
-    var sw = navigator.serviceWorker; if (!sw) return;
+    var pasang = function () {
+      var l = document.querySelector('link[rel=manifest]'); if (!l) { if (window.MANIFES) MANIFES(); return; }
+      if (window.PASANG_E) window.PASANG_USANG = true;                 // tawaran Chrome yang sudah ada masih memakai ikon sebelumnya
+      var b = l.cloneNode(); l.parentNode.removeChild(l); document.head.appendChild(b);
+    };
+    var sw = navigator.serviceWorker; if (!sw) return pasang();
     if (sw.controller) pasang(); else sw.addEventListener('controllerchange', pasang, { once: true });
   },
   /* o = { data (data URL logo), latar '#RRGGBB', penuh 'Y'|'N' } → { i192, i512, m512, apple, fav, dalam } (data URL PNG)

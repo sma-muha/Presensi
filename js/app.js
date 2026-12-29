@@ -119,6 +119,7 @@ var Aplikasi = {
       var punyaSesi = Sesi.muat(), bootLama = punyaSesi && Sesi.bootTersimpan();
       if (punyaSesi && bootLama) {                         // F5: 0 menunggu — gambar dari boot tersimpan, segarkan diam-diam
         Sesi.terapkanBoot(bootLama); Data.pulihkanSesi(); Data.pulihkanBeranda(); Aplikasi.masukShell(true); Muat.mulai();   // bilah tipis di atas = sedang menyegarkan
+        setTimeout(Pgm.popup, 3500);                         // server lambat / tanpa sinyal: pop-up memakai data terakhir di HP
         /* v1.7: boot disegarkan dalam batch yang sama dengan data halaman pertama (1 panggilan, bukan 2) */
         Data._jaringan('auth.boot', {}, Data.kunci('auth.boot', {}), true).then(function (b) {
           Muat.selesai();
@@ -155,6 +156,7 @@ var Aplikasi = {
     var r = Router.urai();
     if (!r.id || r.id === 'login' || Publik[r.id] || (r.id === 'scan' && r.q.s)) location.replace(r.id === 'scan' ? '#/scan' : '#/dashboard');
     Router.saatIni = null; Router.tampilkan(true);
+    if (Sesi.boot.wajibGanti) Pgm._tunda = Date.now() + 2000;        // jendela ganti sandi dulu, pop-up sesudahnya
     if (Sesi.boot.wajibGanti) setTimeout(function () { Shell.gantiSandi(true); }, 400);
     Polling.mulai();
     var siapkan = function () { return Modul.muat().then(function () { Prefetch.peran(); Aplikasi.periksa(); }); };
@@ -249,9 +251,10 @@ var Prefetch = {
   var sembunyi = 0;
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { sembunyi = Date.now(); return; }
-    if (!sembunyi || Date.now() - sembunyi < 60000 || !Sesi.boot || !Router.saatIni || document.querySelector('.lapis')) return;
-    if (Date.now() - sembunyi > 2 * 3600e3) Pgm.lupakan();          // lama ditinggal = dianggap baru dibuka: pop-up tampil lagi
-    Router.render(Router.saatIni, Router.q, { diam: true }); Aplikasi.segarkanBoot();
+    if (!sembunyi || Date.now() - sembunyi < 60000 || !Sesi.boot || !Router.saatIni) return;
+    if (Date.now() - sembunyi > Pgm.MASA) Pgm.lupakan();             // lama ditinggal = dianggap baru dibuka: pop-up tampil lagi
+    if (!document.querySelector('.lapis')) Router.render(Router.saatIni, Router.q, { diam: true });
+    Aplikasi.segarkanBoot();
   });
 })();
 
@@ -375,7 +378,7 @@ function ScanTautan(q) {
 /* ---------- PWA: service worker (tombol pasang: js/pasang.js) ---------- */
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !CFG.TANPA_SW) {
   (function () {
-    var reg = null, sudah = false, daftar = function () { if (sudah) return; sudah = true; navigator.serviceWorker.register('./sw.js').then(function (r) { reg = r; }).catch(function () { }); setTimeout(function () { Logo.perbaiki(); }, 3000); };
+    var reg = null, sudah = false, daftar = function () { if (sudah) return; sudah = true; navigator.serviceWorker.register('./sw.js').then(function (r) { reg = r; if (!r) MANIFES(); }).catch(function () { if (window.MANIFES) MANIFES(); }); setTimeout(function () { Logo.perbaiki(); }, 1000); };
     if (document.readyState === 'complete') daftar(); else { window.addEventListener('load', daftar); setTimeout(daftar, 6000); }     // jaringan lambat: jangan menunggu semua gambar
     var t = Date.now(); document.addEventListener('visibilitychange', function () { if (!document.hidden && reg && Date.now() - t > 3600e3) { t = Date.now(); reg.update().catch(function () { }); } });   // aplikasi yang dibiarkan terbuka tetap mendapat pembaruan
   })();

@@ -271,7 +271,7 @@ var Pgm = {
       if (p.status === 'Draf') status = lencana('Draf', '');
       else if (p.tanggal && String(p.tanggal).slice(0, 10) > hari) status = lencana('Terjadwal ' + F.tgl(p.tanggal), 'biru');
       else if (p.sampai && String(p.sampai).slice(0, 10) < hari) status = lencana('Kedaluwarsa', '');
-      if (p.popup) status += ' ' + lencana('Pop-up ' + p.popup, 'ungu');
+      status += ' ' + (p.popup ? lencana('Pop-up ' + p.popup, 'ungu') : lencana('Tanpa pop-up', ''));
     }
     var redup = o.kelola && (p.status === 'Draf' || (p.sampai && String(p.sampai).slice(0, 10) < hari)), isi = String(p.isi || ''), panjang = isi.length > 320 && !o.pratinjau;
     return '<article class="pgm-kartu pgm-' + S[0] + (redup ? ' pgm-redup' : '') + '"' + (p.id ? ' data-id="' + esc(p.id) + '"' : '') + '>' +
@@ -284,23 +284,38 @@ var Pgm = {
       (p.sampai ? '<div class="pgm-kaki">' + ik('clock', 'k') + ' Tampil sampai ' + esc(F.tgl(p.sampai, true)) + '</div>' : '') + '</div></article>';
   },
   /* v1.10 pop-up saat aplikasi dibuka: satu per satu, sekali per pembukaan aplikasi */
-  _dilihat: null,
+  MASA: 30 * 60e3, _dilihat: null, _buka: null, _ulang: null, _tunda: 0,
   lupakan: function () { Pgm._dilihat = {}; try { sessionStorage.removeItem('simonika_popup'); } catch (e) { } },
-  /* latar = pemeriksaan saat aplikasi sedang dipakai: jangan menutupi kamera/pemindai QR atau orang yang sedang mengetik (dicoba lagi ±1 menit kemudian) */
+  /* Catatan "sudah ditutup" hanya untuk pembukaan ini. Android sering mematikan lalu memulihkan halaman BESERTA catatannya, jadi
+     dibuka dari ikon/tautan = selalu tampil lagi; dimuat ulang/dipulihkan = tampil lagi bila sudah lewat 30 menit. */
+  catatan: function () {
+    if (Pgm._dilihat) return Pgm._dilihat;
+    var o = {}, nav = (window.performance && performance.getEntriesByType ? performance.getEntriesByType('navigation') : [])[0] || {}; Pgm._dilihat = {};
+    try { o = JSON.parse(sessionStorage.getItem('simonika_popup') || '{}'); } catch (e) { }
+    if (nav.type !== 'navigate') Object.keys(o).forEach(function (k) { if (Date.now() - o[k] < Pgm.MASA) Pgm._dilihat[k] = o[k]; });
+    return Pgm._dilihat;
+  },
+  /* latar = pemeriksaan saat aplikasi sedang dipakai: jangan menutupi kamera/pemindai QR atau orang yang sedang mengetik.
+     Bila sedang terhalang (jendela lain terbuka, mengetik, ujian), dicoba lagi tiap 2 detik sampai bisa tampil. */
   popup: function (latar) {
-    var b = Sesi.boot, me = Sesi.me, f = document.activeElement;
-    if (latar === true && (Router.saatIni === 'scan' || document.querySelector('#konten video') || (f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)))) return;
-    if (!b || !me || me.imp || b.wajibGanti || (window.CBT && CBT.s) || Router.urai().q.ujian || $('.lapis')) return;
-    if (!Pgm._dilihat) { try { Pgm._dilihat = JSON.parse(sessionStorage.getItem('simonika_popup') || '{}'); } catch (e) { Pgm._dilihat = {}; } }
-    var kunci = function (p) { return [me.id, p.id, p.popup, hashData([p.judul, p.isi])].join('|'); };
-    var antre = (b.popup || []).filter(function (p) { return !Pgm._dilihat[kunci(p)]; });
+    var b = Sesi.boot, me = Sesi.me, f = document.activeElement; clearTimeout(Pgm._ulang);
+    if (!b || !me || me.imp) return;
+    var daftar = b.popup || [], buka = Pgm._buka, hari = F.hariIni();
+    if (buka) { if (daftar.some(function (p) { return p.id === buka.id; })) return; buka.m.tutup(); }      // yang sedang tampil sudah dihapus admin
+    var kunci = function (p) { return [me.id, p.id, p.popup, hashData([p.judul, p.isi])].join('|'); }, lihat = Pgm.catatan();
+    var antre = daftar.filter(function (p) { return !lihat[kunci(p)] && !(p.sampai && String(p.sampai).slice(0, 10) < hari); });
     if (!antre.length) return;
+    if ($('.lapis') || Date.now() < Pgm._tunda || (window.CBT && CBT.s) || Router.urai().q.ujian ||
+      (latar === true && (Router.saatIni === 'scan' || document.querySelector('#konten video') || (f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName))))) {
+      Pgm._ulang = setTimeout(function () { Pgm.popup(latar); }, 2000); return;
+    }
     var p = antre[0], perintah = p.popup === 'Perintah';
-    UI.modal({ judul: perintah ? 'Perintah' : 'Pengumuman', lebar: 'pgm-popup' + (perintah ? ' perintah' : ''), tetap: perintah, tanpaFokus: true,
+    Pgm._buka = { id: p.id };
+    Pgm._buka.m = UI.modal({ judul: perintah ? 'Perintah' : 'Pengumuman', lebar: 'pgm-popup' + (perintah ? ' perintah' : ''), tetap: perintah, tanpaFokus: true,
       isi: Pgm.gambar(p) + Pgm.kartu(p, { pratinjau: true, popup: true, tanpaGambar: true }) + (antre.length > 1 ? '<div class="mini redup pgm-popup-sisa">Masih ada ' + (antre.length - 1) + ' lagi.</div>' : ''),
       kaki: '<button class="btn emas blok" data-tutup type="button">' + ik('check', 'k') + ' ' + (perintah ? 'Siap, saya laksanakan' : 'Mengerti') + '</button>',
       saatTutup: function () {
-        Pgm._dilihat[kunci(p)] = 1; try { sessionStorage.setItem('simonika_popup', JSON.stringify(Pgm._dilihat)); } catch (e) { }
+        Pgm._buka = null; Pgm.catatan()[kunci(p)] = Date.now(); try { sessionStorage.setItem('simonika_popup', JSON.stringify(Pgm._dilihat)); } catch (e) { }
         setTimeout(Pgm.popup, 250);
       } });
   },
@@ -314,14 +329,14 @@ var Pgm = {
     var baru = !row, bisaWA = baru || row.status === 'Draf', pop = null;
     var opsiSasaran = [['SEMUA', 'Untuk Semua — guru, siswa & orang tua'], ['GURU', 'Untuk Guru — guru & tenaga kependidikan'], ['SISWA', 'Untuk Siswa — siswa & orang tua/wali']].concat(row && Pgm.sasaran(row) === 'ORTU' ? [['ORTU', 'Orang tua saja (data lama)']] : []);
     UI.formModal({ judul: baru ? 'Buat Pengumuman' : 'Ubah Pengumuman', lebar: 'lebar', tombol: baru ? 'Terbitkan' : 'Simpan', sukses: baru ? 'Pengumuman tersimpan.' : 'Perubahan tersimpan.',
-      nilai: row ? Object.assign({}, row, { sasaran: Pgm.sasaran(row), jenis: Pgm.jenis(row), sifat: Pgm.sifat(row), popup: row.popup || '' }) : { sasaran: ctx.q.untuk && Pgm.SASARAN[ctx.q.untuk] ? ctx.q.untuk : 'SEMUA', jenis: 'Akademik', sifat: 'Biasa', status: 'Terbit', tanggal: F.hariIni() },
+      nilai: row ? Object.assign({}, row, { sasaran: Pgm.sasaran(row), jenis: Pgm.jenis(row), sifat: Pgm.sifat(row), popup: row.popup || '' }) : { sasaran: ctx.q.untuk && Pgm.SASARAN[ctx.q.untuk] ? ctx.q.untuk : 'SEMUA', jenis: 'Akademik', sifat: 'Biasa', status: 'Terbit', tanggal: F.hariIni(), popup: 'Pengumuman' },
       bidang: [{ k: 'judul', label: 'Judul', wajib: true, penuh: true, ph: 'mis. Jadwal Penilaian Akhir Semester' }, { k: 'isi', label: 'Isi pengumuman', tipe: 'area', baris: 5, bantu: 'Boleh dikosongkan bila informasinya sudah ada di pamflet.' },
         { k: '_pamflet', label: 'Pamflet / poster (opsional)', tipe: 'berkas', terima: 'image/jpeg,image/png,image/webp', penuh: true, ph: 'Klik atau seret gambar pamflet ke sini' },
         { k: 'sasaran', label: 'Ditujukan', tipe: 'pilih', kosong: false, opsi: opsiSasaran }, { k: 'jenis', label: 'Jenis', tipe: 'pilih', kosong: false, opsi: ['Akademik', 'Non-akademik'] },
         { k: 'sifat', label: 'Sifat', tipe: 'pilih', kosong: false, opsi: [['Biasa', 'Biasa — hijau'], ['Penting', 'Penting — emas'], ['Sangat Penting', 'Sangat Penting — merah, tampil paling atas']] },
         { k: 'status', label: 'Status', tipe: 'pilih', kosong: false, opsi: [['Terbit', 'Terbit'], ['Draf', 'Draf (belum tampil)']] },
         { k: 'tanggal', label: 'Tanggal terbit', tipe: 'tanggal', bantu: 'Tanggal di masa depan = terjadwal.' }, { k: 'sampai', label: 'Tampil sampai (opsional)', tipe: 'tanggal' },
-        { k: 'popup', label: 'Pop-up saat aplikasi dibuka', tipe: 'pilih', kosong: false, penuh: true, opsi: [['', 'Tidak — tampil seperti biasa'], ['Pengumuman', 'Ya, sebagai Pengumuman'], ['Perintah', 'Ya, sebagai Perintah — harus dijawab "Siap"']], bantu: 'Pilih "Ya" supaya muncul sendiri di layar guru/siswa saat mereka membuka aplikasi.' }]
+        { k: 'popup', label: 'Pop-up saat aplikasi dibuka', tipe: 'pilih', kosong: false, penuh: true, opsi: [['', 'Tidak — tampil seperti biasa'], ['Pengumuman', 'Ya, sebagai Pengumuman'], ['Perintah', 'Ya, sebagai Perintah — harus dijawab "Siap"']], bantu: '"Ya" = muncul sendiri di layar guru/siswa setiap mereka membuka aplikasi. Isi "Tampil sampai" supaya berhenti sendiri.' }]
         .concat(row && row.gambar_id ? [{ k: 'hapusPamflet', label: 'Pamflet terpasang', tipe: 'centang', penuh: true, teks: 'Hapus pamflet dari pengumuman ini' }] : [])
         .concat(bisaWA ? [{ k: 'kirimWA', label: 'WhatsApp', tipe: 'centang', penuh: true, teks: 'Kirim juga lewat WhatsApp (hanya untuk sifat Penting & Sangat Penting)', bantu: 'Perlu saklar WA aktif di Konfigurasi Sistem. Untuk Guru → nomor pegawai · Untuk Siswa → nomor orang tua/wali · Untuk Semua → semua kontak.' }] : []),
       berkas: { maksPx: 1600 },
