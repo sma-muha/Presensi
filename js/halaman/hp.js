@@ -151,7 +151,7 @@ var HP = {
       } else if (st) kartu = HP.kartuPegawai(st);
       else kartu = '';
     }
-    return '<div class="hpb">' + kepala + kartu + HP.ubin(navBawah.concat(['dashboard', 'profil-saya'])) + '</div>';
+    return '<div class="hpb">' + kepala + kartu + Pasang.pita() + HP.ubin(navBawah.concat(['dashboard', 'profil-saya'])) + '</div>';
   },
 
   /* ---------- perilaku beranda ---------- */

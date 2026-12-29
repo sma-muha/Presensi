@@ -12,6 +12,7 @@ var Logo = {
   BERKAS: { i192: './img/ikon-192.png', i512: './img/ikon-512.png', m512: './img/ikon-maskable-512.png' },
   data: null, _jalan: null,
   GEN: 2,   // versi cara membuat ikon; naik = perangkat membuat ulang ikonnya sekali
+  GEN_M: 2, MAKS_IKON: 24000,   // versi cara menulis manifest; batas panjang ikon yang ditanam (huruf)
   basi: function () { return this.ada() && this.data.g !== this.GEN; },
   muat: function () { try { this.data = JSON.parse(localStorage.getItem(this.K) || 'null'); } catch (e) { this.data = null; } return this.data; },
   ada: function () { return !!(this.data && this.data.i192); },
@@ -114,22 +115,43 @@ var Logo = {
     return { kanvas: h, latar: latar };
   },
   /* Manifest mengikuti logo sekolah. Chrome Android mengunduh ikon layar utama langsung dari jaringan (melewati service
-     worker), jadi gambarnya ditanam di dalam manifest sebagai data URL. Alamat manifest tetap ./manifest.json. */
-  manifes: function (ik_) {
+     worker), jadi gambarnya ditanam di dalam manifest sebagai data URL. Alamat ikon ikut ditulis ke dalam aplikasi yang dibuat
+     Android, sehingga HARUS pendek: satu gambar JPEG < 24 ribu huruf (dulu ±200 ribu, sebagian HP gagal memasang). */
+  kecilkan: function (src) {
     var self = this;
-    var ubah = function (src, uk, jenis) {
-      return self.gambar(src).then(function (im) { var c = document.createElement('canvas'); c.width = c.height = uk; c.getContext('2d').drawImage(im, 0, 0, uk, uk); return c.toDataURL(jenis, 0.92); });
-    };
-    return Promise.all([ubah(ik_.m512, 512, 'image/jpeg'), ubah(ik_.m512, 96, 'image/jpeg'),
-      fetch('./manifest.json?asli=1', { cache: 'no-cache' }).then(function (r) { return r.json(); })]).then(function (h) {
-      var a = h[2];
-      a.icons = [{ src: ik_.i192, sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: h[0], sizes: '512x512', type: 'image/jpeg', purpose: 'maskable' }];
-      (a.shortcuts || []).forEach(function (s) { s.icons = [{ src: h[1], sizes: '96x96', type: 'image/jpeg' }]; });
-      return caches.open(self.CACHE).then(function (c) {
-        return c.put(self.url('./manifest.json'), new Response(JSON.stringify(a), { headers: { 'Content-Type': 'application/manifest+json' } }));
-      }).then(self.pancing);
+    return this.gambar(src).then(function (im) {
+      var hasil = null;
+      [[256, 0.9], [256, 0.82], [256, 0.74], [224, 0.78], [192, 0.8], [192, 0.7], [192, 0.58], [160, 0.6], [144, 0.5]].some(function (x) {
+        var c = document.createElement('canvas'); c.width = c.height = x[0]; var g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, x[0], x[0]);
+        hasil = { u: c.toDataURL('image/jpeg', x[1]), uk: x[0] }; return hasil.u.length <= self.MAKS_IKON;
+      });
+      return hasil;
     });
   },
+  manifes: function (m512) {
+    var self = this;
+    return Promise.all([this.kecilkan(m512), fetch('./manifest.json?asli=1', { cache: 'no-cache' }).then(function (r) { return r.json(); })]).then(function (h) {
+      var a = h[1];
+      a.icons = [{ src: h[0].u, sizes: h[0].uk + 'x' + h[0].uk, type: 'image/jpeg', purpose: 'any maskable' }];
+      (a.shortcuts || []).forEach(function (s) { delete s.icons; });
+      return caches.open(self.CACHE).then(function (c) {
+        return c.put(self.url('./manifest.json'), new Response(JSON.stringify(a), { headers: { 'Content-Type': 'application/manifest+json' } }));
+      });
+    }).then(function () { self.data.gm = self.GEN_M; try { localStorage.setItem(self.K, JSON.stringify(self.data)); } catch (e) { } self.pancing(); });
+  },
+  /* Tulis ulang manifest di HP ini dari ikon yang sudah ada (tanpa panggilan server). Pilihan "pakai ikon bawaan" = manifest asli. */
+  pasangManifes: function () {
+    var self = this; if (!window.caches) return Promise.resolve();
+    return caches.open(this.CACHE).then(function (c) {
+      if (Pasang.aman() || !self.ada()) return c.delete(self.url('./manifest.json')).then(self.pancing);
+      return c.match(self.url(self.BERKAS.m512)).then(function (r) { return r ? r.blob() : null; }).then(function (b) {
+        if (!b) return; var u = URL.createObjectURL(b);
+        return self.manifes(u).then(function () { URL.revokeObjectURL(u); });
+      });
+    });
+  },
+  /* HP yang sudah menyimpan manifest cara lama (terlalu besar) → diperkecil sekali */
+  perbaiki: function () { if (this.ada() && !this.basi() && this.data.gm !== this.GEN_M && !Pasang.aman()) this.pasangManifes().catch(function () { }); },
   /* Chrome menyimpan manifest yang sudah dibacanya; pasang ulang tautannya agar dibaca lagi */
   pancing: function () {
     var pasang = function () { var l = document.querySelector('link[rel=manifest]'); if (!l) return; var b = l.cloneNode(); l.parentNode.removeChild(l); document.head.appendChild(b); };
@@ -204,7 +226,7 @@ var Logo = {
         return Promise.all(Object.keys(self.BERKAS).map(function (k) {
           return c.put(self.url(self.BERKAS[k]), new Response(self.dataKeBlob(ik_[k]), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' } }));
         }));
-      }).then(function () { return self.manifes(ik_); }).catch(function () { });
+      }).then(function () { return self.pasangManifes(); }).catch(function () { });
     });
   },
   reset: function (v) {

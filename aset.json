@@ -1,5 +1,5 @@
 {
- "versi": "f8ab5679a7",
+ "versi": "ae2b20bd05",
  "aset": [
   "./",
   "./css/style.css",
@@ -12,8 +12,6 @@
   "./fonts/source-sans-3-latin-600-normal.woff2",
   "./fonts/source-sans-3-latin-700-normal.woff2",
   "./img/ikon-192.png",
-  "./img/ikon-512.png",
-  "./img/ikon-maskable-512.png",
   "./img/masuk-langit.png",
   "./img/masuk-sekolah-kecil.jpg",
   "./img/masuk-sekolah.jpg",
@@ -44,6 +42,7 @@
   "./js/logo.js",
   "./js/masuk.js",
   "./js/merek.js",
+  "./js/pasang.js",
   "./js/suara.js",
   "./manifest.json",
   "./vendor/qrcode.js"

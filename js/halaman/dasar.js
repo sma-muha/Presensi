@@ -99,7 +99,8 @@ Router.daftar('dashboard', {
   judul: 'Dashboard', kerangka: 'dashboard',
   sub: function () { var s = Sesi.boot && Sesi.boot.server; return s ? s.hari + ', ' + F.tgl(s.tgl, true) + ' • ' + ((Sesi.boot.sekolah || {}).nama || '') : ''; },
   /* HP: + absen.status (lokasi, jam, rekaman hari ini) untuk kartu presensi — tetap 1 batch */
-  muat: function (q) { var a = [['dash.data', q.NIS ? { NIS: q.NIS } : {}]]; if (HP.cocok() && Sesi.me && Router.boleh('absen')) a.push(['absen.status', {}]); return a; },
+  /* awal = dipanggil saat sedang masuk (peran belum diketahui): status absen ikut diminta di panggilan yang sama, jadi masuk = 1 panggilan */
+  muat: function (q, awal) { var a = [['dash.data', q.NIS ? { NIS: q.NIS } : {}]]; if (HP.cocok() && (Sesi.me ? Router.boleh('absen') : awal)) a.push(['absen.status', {}]); return a; },
   render: function (ctx) {
     return muatData(ctx).then(function (h) {
       if (ctx.basi()) return;
@@ -153,7 +154,7 @@ var Dasbor = {
     var bawah = [];
     if ((d.penugasan || []).length) bawah.push(kartu('Penugasan Mengajar', d.penugasan.map(function (p) { return '<div class="item-daftar"><span class="ik-kotak">' + ik('book') + '</span><div class="isi-lebar"><b>' + esc(p.mapel) + '</b><div class="kecil redup">Kelas ' + esc(p.kelas) + '</div></div>' + (Router.boleh('jurnal') ? '<a class="btn kecil" href="#/jurnal?buka=' + esc(p.id_kelas + '|' + p.id_mapel) + '">' + ik('qr', 'k') + ' Buka KBM</a>' : '') + '</div>'; }).join(''), { ikon: 'layers' }));
     if (wali && wali.kelas) bawah.push(kartu('Wali Kelas ' + wali.kelas, '<div class="baris" style="gap:18px;margin-bottom:10px">' + Grafik.cincin(wali.siswa ? wali.datang / wali.siswa * 100 : 0) + '<div><div class="kecil redup">Siswa datang hari ini</div><b style="font:700 24px var(--f-judul)">' + wali.datang + '/' + wali.siswa + '</b></div></div><div class="lbl-bidang">Poin pelanggaran tertinggi</div>' +
-      (wali.poinTinggi.length ? wali.poinTinggi.map(function (x) { return '<div class="item-daftar"><div class="isi-lebar"><b>' + esc(x.nama) + '</b><div class="mini redup">NIS ' + esc(x.NIS) + '</div></div>' + lencana(x.poin + ' poin', x.poin >= +Sesi.setting('BATAS_POIN', 25) ? 'merah' : 'emas') + '</div>'; }).join('') : kosong('Tidak ada pelanggaran.', 'checkCircle')), { ikon: 'users', kanan: '<a class="kecil" href="#/presensi-siswa">Presensi kelas</a>' }));
+      (!wali.poinTinggi ? '<div class="mini redup">Memperbarui…</div>' : wali.poinTinggi.length ? wali.poinTinggi.map(function (x) { return '<div class="item-daftar"><div class="isi-lebar"><b>' + esc(x.nama) + '</b><div class="mini redup">NIS ' + esc(x.NIS) + '</div></div>' + lencana(x.poin + ' poin', x.poin >= +Sesi.setting('BATAS_POIN', 25) ? 'merah' : 'emas') + '</div>'; }).join('') : kosong('Tidak ada pelanggaran.', 'checkCircle')), { ikon: 'users', kanan: '<a class="kecil" href="#/presensi-siswa">Presensi kelas</a>' }));
     if (bk) bawah.push(kartu('Layanan BK', '<div class="grid g2">' + kpi({ t: 'Laporan Bullying Baru', n: bk.laporanBaru, k: 'tangani < 3×24 jam', ikon: 'shield', warna: bk.laporanBaru ? 'merah' : '', href: '#/bullying' }) + kpi({ t: 'Konseling Aktif', n: bk.konselingAktif, k: 'sesi berjalan', ikon: 'heart', warna: 'ungu', href: '#/konseling' }) + '</div>', { ikon: 'heart' }));
     if (bawah.length) s += '<div class="grid ' + (bawah.length > 1 ? 'g2' : '') + '" style="margin-top:18px">' + bawah.join('') + '</div>';
     return s;
@@ -192,7 +193,7 @@ Router.daftar('menu', {
     var item = function (m) { var v = m.badge ? badge[m.badge] : 0; return '<a class="kartu klik" href="#/' + m.id + '"><span class="baris antara" style="width:100%"><span class="ik-kotak">' + ik(m.ikon) + '</span>' + (v ? '<span class="lencana merah">' + esc(v) + '</span>' : m.tag ? '<span class="lencana emas">' + esc(m.tag) + '</span>' : '') + '</span>' + esc(m.label) + '</a>'; };
     ctx.el.innerHTML = heroProfil(Sesi.me, { aksi: '<button class="btn btn-gelap" onclick="Shell.aksesAkun()">' + ik('swap', 'k') + ' Akses Akun</button><button class="btn btn-gelap" onclick="Shell.tema()">' + ik('moon', 'k') + ' Tema</button><button class="btn btn-gelap" onclick="Shell.keluar()">' + ik('logout', 'k') + ' Keluar</button>' }) +
       '<h4 style="margin:20px 0 10px">Menu Utama</h4><div class="menu-grid">' + grup.utama.map(item).join('') + '</div>' + (grup.akun.length ? '<h4 style="margin:20px 0 10px">Akun & Sistem</h4><div class="menu-grid">' + grup.akun.map(item).join('') + '</div>' : '') +
-      (Pasang.e ? '<div class="tengah" style="margin-top:18px"><button class="btn emas" onclick="Pasang.e.prompt()">' + ik('download', 'k') + ' Pasang Aplikasi di HP</button></div>' : '');
+      (Pasang.bisa() ? '<div class="tengah" style="margin-top:18px"><button class="btn emas" onclick="Pasang.mulai()">' + ik('download', 'k') + ' Pasang Aplikasi di HP</button></div>' : '');
   }
 });
 
@@ -228,7 +229,7 @@ var Akun = {
       Akun.saklar('pref-tema', 'Mode gelap', 'Nyaman di malam hari & hemat baterai layar OLED', document.documentElement.dataset.tema === 'gelap', 'moon') +
       Akun.tombol('pref-uji-suara', 'Uji suara', 'Putar nada & ucapan contoh', 'dengar') +
       Akun.tombol('pref-sinkron', 'Sinkronkan data', 'Muat ulang data terbaru dari spreadsheet', 'sync') +
-      (Pasang.e ? Akun.tombol('pref-pasang', 'Pasang aplikasi di HP', 'Tambahkan SIMONIKA ke layar utama', 'download') : '') +
+      (Pasang.bisa() ? Akun.tombol('pref-pasang', 'Pasang aplikasi di HP', 'Tambahkan SIMONIKA ke layar utama', 'download') : '') +
       Akun.tombol('pref-keluar', 'Keluar', 'Akhiri sesi di perangkat ini', 'logout', 'merah') + '</div>';
   },
   pasang: function (ctx) {
@@ -236,7 +237,7 @@ var Akun = {
     ctx.on('change', '#pref-tema', function () { Shell.tema(); });
     ctx.aksi('pref-uji-suara', function () { Suara.buka(); if (!Suara.aktif()) return UI.toast('Aktifkan dulu saklar Notifikasi suara.', 'peringatan'); var d = Suara.sukses(); Suara.ucap('Absen masuk berhasil. Tepat waktu.', { tunda: d }); });
     ctx.aksi('pref-sinkron', function (ds, b) { Shell.sinkron(b); });
-    ctx.aksi('pref-pasang', function () { if (Pasang.e) Pasang.e.prompt(); });
+    ctx.aksi('pref-pasang', function () { Pasang.mulai(); });
     ctx.aksi('pref-keluar', function () { Shell.keluar(); });
   }
 };

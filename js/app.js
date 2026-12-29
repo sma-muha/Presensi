@@ -118,13 +118,14 @@ var Aplikasi = {
       if (r.id === 'scan' && r.q.s && r.q.t) Aplikasi.tundaScan = r.q;
       var punyaSesi = Sesi.muat(), bootLama = punyaSesi && Sesi.bootTersimpan();
       if (punyaSesi && bootLama) {                         // F5: 0 menunggu — gambar dari boot tersimpan, segarkan diam-diam
-        Sesi.terapkanBoot(bootLama); Data.pulihkanSesi(); Aplikasi.masukShell(true);
+        Sesi.terapkanBoot(bootLama); Data.pulihkanSesi(); Data.pulihkanBeranda(); Aplikasi.masukShell(true); Muat.mulai();   // bilah tipis di atas = sedang menyegarkan
         /* v1.7: boot disegarkan dalam batch yang sama dengan data halaman pertama (1 panggilan, bukan 2) */
         Data._jaringan('auth.boot', {}, Data.kunci('auth.boot', {}), true).then(function (b) {
+          Muat.selesai();
           if (!b) return;
           if (hashData(b) !== hashData(bootLama)) { Sesi.terapkanBoot(b); Shell.gambarMenu(); }
           setTimeout(Pgm.popup, 300);   // v1.10: pop-up memakai data terbaru dari server
-        }, function () { });
+        }, function () { Muat.selesai(); });
         return;
       }
       if (punyaSesi) return Sesi.muatBoot().then(function () { Aplikasi.masukShell(); }, function (er) { if (er.code !== 'AUTH_REQUIRED') { Aplikasi.layarMasuk(er.message); } });
@@ -148,14 +149,18 @@ var Aplikasi = {
     Router.saatIni = null; Router.tampilkan(true);
     if (Sesi.boot.wajibGanti) setTimeout(function () { Shell.gantiSandi(true); }, 400);
     Polling.mulai();
-    setTimeout(function () { Prefetch.peran(); }, 900);
+    var siapkan = function () { return Modul.muat().then(function () { Prefetch.peran(); Aplikasi.periksa(); }); };
+    setTimeout(function () { siapkan().catch(function () { setTimeout(function () { siapkan().catch(function () { }); }, 15000); }); }, dariSimpanan ? 350 : 60);
     var tunda = Aplikasi.tundaScan; if (tunda) { Aplikasi.tundaScan = null; setTimeout(function () { ScanTautan(tunda); }, 300); }
   },
   prefetchPeran: function () { Prefetch.peran(); },
+  /* sekali per hari, saat senggang: minta service worker mencocokkan berkas aplikasi dengan server */
+  periksa: function () { setTimeout(function () { var c = (navigator.serviceWorker || {}).controller; if (c && !Prefetch.hemat()) c.postMessage({ t: 'periksa' }); }, 25000); },
   layarMasuk: function (pesan) {
     this.tutupAwal(); Polling.henti(); document.title = 'Masuk · SIMONIKA Terpadu';
     API.hangatkan('masuk'); Logo.cekAwal();
     HalamanMasuk.tampil(pesan);                                  // v1.7: js/masuk.js (foto sekolah hidup + kartu masuk)
+    setTimeout(function () { Modul.muat().catch(function () { }); }, 1200);   // sisa aplikasi diunduh selagi pengguna mengetik
   }
 };
 
@@ -212,8 +217,17 @@ var Prefetch = {
   },
   peran: function () {
     if (!Sesi.boot || this.hemat()) return;
-    this.gelombang(this._kumpul((Sesi.boot.menu || []).map(function (m) { return [m.id, {}]; })));
+    var dulu = Shell.navBawahIds ? Shell.navBawahIds() : [], urut = function (id) { var i = dulu.indexOf(id); if (i >= 0) return i; i = HP.PRIORITAS.indexOf(id); return i >= 0 ? 10 + i : 99; };   // menu yang paling sering dibuka lebih dulu
+    this.gelombang(this._kumpul((Sesi.boot.menu || []).map(function (m) { return [m.id, {}]; }).sort(function (a, b) { return urut(a[0]) - urut(b[0]); })));
   },
+  /* setelah menyimpan: beranda & halaman yang pernah dibuka diambil ulang di latar (1 panggilan), supaya kembali ke sana tidak menunggu */
+  sesudahTulis: debounce(function () {
+    if (!Sesi.boot || this.hemat() || document.hidden || (window.CBT && CBT.s)) return;
+    var dulu = Data.kunciBeranda();
+    var daftar = Object.keys(Data.c).filter(function (k) { return Data.c[k].tulis && (Data.dipakai[k] || dulu.indexOf(k) >= 0) && !/^(auth\.boot|berkas\.lihat)\|/.test(k); })
+      .sort(function (a, b) { return (dulu.indexOf(b) - dulu.indexOf(a)) || Data.c[b].t - Data.c[a].t; }).slice(0, this.MAKS_GELOMBANG);
+    this.gelombang(daftar.map(function (k) { delete Data.dipakai[k]; var i = k.indexOf('|'); return [k.slice(0, i), JSON.parse(k.slice(i + 1))]; }));   // bukan halaman yang sedang tampil: tidak digambar ulang
+  }, 4000),
   halaman: function (id, el) {
     if (!Sesi.boot || this.hemat() || !el) return;
     var pas = [], q = Router.q || {};
@@ -348,10 +362,12 @@ function ScanTautan(q) {
   Presensi.kirimScanSesi(q.s, q.t).then(function (r) { Suara.scanSesi(r); tampil(true, r.pesan); }, function (er) { Suara.absenGagal(er.message, 'Presensi gagal. '); tampil(false, er.message); });
 }
 
-/* ---------- PWA: service worker & pasang aplikasi ---------- */
-var Pasang = { e: null };
-window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); Pasang.e = e; });
+/* ---------- PWA: service worker (tombol pasang: js/pasang.js) ---------- */
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !CFG.TANPA_SW) {
-  window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () { }); });
+  (function () {
+    var reg = null, sudah = false, daftar = function () { if (sudah) return; sudah = true; navigator.serviceWorker.register('./sw.js').then(function (r) { reg = r; }).catch(function () { }); setTimeout(function () { Logo.perbaiki(); }, 3000); };
+    if (document.readyState === 'complete') daftar(); else { window.addEventListener('load', daftar); setTimeout(daftar, 6000); }     // jaringan lambat: jangan menunggu semua gambar
+    var t = Date.now(); document.addEventListener('visibilitychange', function () { if (!document.hidden && reg && Date.now() - t > 3600e3) { t = Date.now(); reg.update().catch(function () { }); } });   // aplikasi yang dibiarkan terbuka tetap mendapat pembaruan
+  })();
 }
 document.addEventListener('DOMContentLoaded', function () { Aplikasi.mulai(); });

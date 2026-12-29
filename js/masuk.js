@@ -19,7 +19,7 @@ var LatarMasuk = {
 
   gerak: function () {
     var kurang = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    return !kurang && !(window.Prefetch && Prefetch.hemat());
+    return !kurang && !RINGAN && !(window.Prefetch && Prefetch.hemat());
   },
   mode: function () { var w = innerWidth, h = innerHeight; return w >= 900 && h >= 540 && w / h >= 1.25 ? 'lebar' : 'hp'; },
   hidup: function () { return this.aktif && this.akar && document.body.contains(this.akar); },
@@ -209,6 +209,7 @@ var HalamanMasuk = {
           '<button class="lm-tombol" type="submit">Masuk</button>' +
         '</form>' +
         '<div class="lm-google" id="lm-google" hidden></div>' +   /* v1.10 */
+        '<button type="button" class="lm-pasang" id="lm-pasang" hidden>' + ik('download') + ' Pasang aplikasi di HP</button>' +
         '<nav class="lm-tautan-bawah" aria-label="Bantuan"><a href="#/verifikasi" id="lm-verifikasi">Verifikasi dokumen (SP/Kwitansi/Piagam)</a><a href="#" id="lm-hubungi-tu">Lupa sandi? Hubungi admin TU.</a></nav>' +
         '<div class="lm-versi">Versi Aplikasi V.' + esc(HalamanMasuk.versi()) + ' · Design, @Mudhoif Eli Sugendi</div>' +
         '<div class="lm-kaki">' + esc(x.kaki) + '</div>' +
@@ -217,6 +218,7 @@ var HalamanMasuk = {
     var akar = $('#lm'), f = $('#form-masuk');
     LatarMasuk.pasang(akar);
     MasukGoogle.pasang($('#lm-google'));
+    Pasang.masuk($('#lm-pasang'));
     var lihat = $('#lihat-sandi');
     lihat.onclick = function () {
       var p = $('#p'), buka = p.type === 'password'; p.type = buka ? 'text' : 'password';
